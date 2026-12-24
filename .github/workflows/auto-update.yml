@@ -1,0 +1,104 @@
+name: Auto Update & Release
+
+on:
+  schedule:
+    # Check upstream AFK-in-RL/yamabiko every 6 hours (UTC)
+    - cron: "0 */6 * * *"
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "update.json"
+      - "CHANGELOG.md"
+      - "README.md"
+      - "bin/NOTICE.txt"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Force rebuild and publish even if upstream tag matches"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: yamabiko-ksu-release
+  cancel-in-progress: false
+
+jobs:
+  update-and-release:
+    runs-on: ubuntu-latest
+    if: github.event_name != 'push' || github.actor != 'github-actions[bot]'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: cmd/ybhelper/go.mod
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check and fetch upstream yamabiko release
+        id: sync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FORCE_FLAG=""
+          if [ "${{ inputs.force }}" = "true" ]; then
+            FORCE_FLAG="--force"
+          fi
+          python3 scripts/sync_upstream.py \
+            --repo "${{ github.repository }}" \
+            --branch main \
+            --event "${{ github.event_name }}" \
+            $FORCE_FLAG \
+            --notes-file release_notes.md
+
+      - name: Run tests, cross-compile ybhelper, and package ZIP
+        if: steps.sync.outputs.should_release == 'true'
+        env:
+          YAMABIKO_OUT_ZIP: ${{ steps.sync.outputs.zip_path }}
+        run: |
+          mkdir -p dist
+          python3 build_and_test.py
+
+      - name: Publish GitHub Release
+        if: steps.sync.outputs.should_release == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.sync.outputs.version }}"
+          ZIP="${{ steps.sync.outputs.zip_path }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release edit "$TAG" --notes-file release_notes.md
+          else
+            gh release create "$TAG" "$ZIP" \
+              --title "yamabiko_ksu ${TAG} (upstream ${{ steps.sync.outputs.upstream_tag }})" \
+              --notes-file release_notes.md
+          fi
+
+      - name: Commit updated metadata and update.json
+        if: steps.sync.outputs.should_release == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add module.prop update.json CHANGELOG.md bin/NOTICE.txt bin/LICENSE.upstream bin/NOTICE.upstream bin/THIRD-PARTY-LICENSES.txt config/yamabiko.example.toml
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: release ${{ steps.sync.outputs.version }} (upstream ${{ steps.sync.outputs.upstream_tag }}) [skip ci]"
+            git push origin main
+          fi

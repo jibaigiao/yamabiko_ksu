@@ -1,0 +1,23 @@
+# yamabiko 本地 SOCKS5 模板 — 无 TUN、无系统路由修改。
+# 官方参数：yamabiko -config /path/to/yamabiko.toml
+# 将两处 REPLACE_ME 替换为实际 PSK 和服务器地址后再启动。
+password = "REPLACE_ME"
+exits = ["main=REPLACE_ME:15300"]
+active = "main"
+
+# SOCKS5 + HTTP-CONNECT；默认仅允许 127.0.0.1（局域网接入可在安全页开启），禁止 TUN。
+socks-listen = "127.0.0.1:10809"
+transport = "udp"  # udp | tcp | auto | faketcp | faketcp-auto
+# 默认使用 0700 运行目录内的 Unix Socket，隔离本机普通 App 访问无鉴权控制面。
+control = "unix:yamabiko.sock"
+
+[fec]
+enabled = true
+
+[obfs]
+enabled = true
+prefix = "tls"
+
+[route]
+domestic = "cn"
+direct = []

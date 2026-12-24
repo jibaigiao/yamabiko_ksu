@@ -1,0 +1,14 @@
+# Build outputs and fetched upstream binaries (built/verified in CI)
+bin/yamabiko
+bin/ybhelper
+bin/yamabiko.sha256
+dist/
+.gocache/
+*.zip
+release_notes.md
+
+# OS / editor / Python noise
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

@@ -1,0 +1,13 @@
+#!/system/bin/sh
+# Compatibility entry for Magisk-style installers. KernelSU Manager reads the
+# module root directly with ksud. Custom recovery installation is unsupported.
+OUTFD=$2
+ZIPFILE=$3
+export OUTFD ZIPFILE
+if [ -f /data/adb/magisk/util_functions.sh ]; then
+  . /data/adb/magisk/util_functions.sh
+  install_module
+  exit $?
+fi
+echo "Install this ZIP with KernelSU Manager (ksud); recovery is unsupported."
+exit 1

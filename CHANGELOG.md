@@ -1,0 +1,14 @@
+# Changelog
+
+## v310.31 (2026-12-23)
+
+- 兼容上游控制面板导出的纯 SOCKS 模式 `tun-mtu` 字段（用于用户态协议栈内层包长控制，同时继续拦截真实非空 `tun-addr`）。
+- 保存 Raw TOML 时自动清洗空 `tun-addr = ""` 与占位 `tun = "yamabiko0"`。
+- 配置仓库与 GitHub Actions 自动同步上游 Release 并发布模块更新。
+
+## v310.30 (2026-12-23)
+
+- 重写合一版静态 ARM64 Go 辅助程序 `ybhelper`，替换旧版 `controlclient` 与 `socksprobe`。
+- 修复开机锁残留、PID 复用误杀、FBE 未解锁自启、运行配置属主丢失与控制面 Unix Socket 隔离。
+- 全面修复 WebUI 样式脱节、三态表单字段、深色主题首击与日志无闪烁刷新。
+- 新增默认关闭的「允许局域网接入」安全开关，打通设备密钥与二维码分享闭环。

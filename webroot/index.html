@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="system">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#f3f5f7">
+  <title>Yamabiko · 线路调度台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <svg class="svg-defs" aria-hidden="true">
+    <symbol id="i-service" viewBox="0 0 24 24"><path d="M4 17h16M6 17V8h12v9M8 8V5h8v3M8 12h.01M12 12h.01M16 12h.01M8 21l2-4m6 4-2-4"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4M10 16v4"/></symbol>
+    <symbol id="i-names" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM8 9h8m-8 4h5"/></symbol>
+    <symbol id="i-logs" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v5h4M9 12h7m-7 4h7"/></symbol>
+    <symbol id="i-devices" viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="11" rx="2"/><path d="M7 20h5m-3-4v4m7-12h3a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z"/></symbol>
+    <symbol id="i-safety" viewBox="0 0 24 24"><path d="m12 3 8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v5m0 3h.01"/></symbol>
+  </svg>
+
+  <div class="shell">
+    <aside class="rail" aria-label="主导航">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">山</span>
+        <div><strong>Yamabiko</strong><span>线路调度台</span></div>
+      </div>
+      <nav class="nav-list" id="mainNav">
+        <button class="nav-item active" type="button" data-page="service" aria-current="page"><svg><use href="#i-service"/></svg><span>服务</span></button>
+        <button class="nav-item" type="button" data-page="settings"><svg><use href="#i-settings"/></svg><span>设置</span></button>
+        <button class="nav-item" type="button" data-page="names"><svg><use href="#i-names"/></svg><span>Names</span></button>
+        <button class="nav-item" type="button" data-page="logs"><svg><use href="#i-logs"/></svg><span>日志</span></button>
+        <button class="nav-item" type="button" data-page="devices"><svg><use href="#i-devices"/></svg><span>设备</span></button>
+        <button class="nav-item" type="button" data-page="safety"><svg><use href="#i-safety"/></svg><span>安全</span></button>
+      </nav>
+      <div class="rail-foot"><span class="live-dot" id="railDot"></span><span id="railState">等待连接</span></div>
+    </aside>
+
+    <main class="main" id="app">
+      <header class="topbar">
+        <div><p class="eyebrow" id="pageEyebrow">YAMABIKO / LOCAL</p><h1 id="pageTitle">服务</h1><p class="page-subtitle" id="pageSubtitle">线路、流量与实时连接</p></div>
+        <div class="top-actions">
+          <span class="connection-pill" id="controlPill" data-tone="muted"><span></span><b id="controlPillText">未读取</b></span>
+          <button class="icon-button theme-button" id="themeToggle" type="button" aria-label="切换配色">深色</button>
+        </div>
+      </header>
+
+      <section class="banner danger" id="environmentBanner" role="alert" hidden><strong>未检测到 KernelSU WebUI 环境</strong><p>当前仅可预览布局，设备操作已禁用；不会生成模拟数据或假装执行成功。</p></section>
+      <section class="banner error-panel" id="errorPanel" role="alert" hidden><div class="banner-heading"><strong id="errorTitle">执行失败</strong><button class="text-button" id="dismissError" type="button">关闭</button></div><pre id="errorDetails"></pre></section>
+      <p class="operation-state" id="operationState" role="status" hidden></p>
+      <section class="restart-notice" id="restartNotice" hidden><div><strong>配置已保存，等待重启生效</strong><p>结构化配置、订阅与运行身份更改需重启核心后生效。</p></div><button class="button compact" id="restartFromNotice" type="button" data-action data-ksu>立即重启</button><button class="text-button" id="dismissRestart" type="button">稍后</button></section>
+
+      <section class="page active" id="page-service" data-page-panel="service" aria-label="服务">
+        <section class="station-card card">
+          <div class="station-top"><div><p class="section-kicker">当前线路 / ACTIVE SERVICE</p><h2 id="activeNode">—</h2><p class="station-address mono" id="activeServer">等待核心状态</p></div><span class="service-mark unknown" id="serviceMark" aria-hidden="true"></span></div>
+          <div class="track" aria-hidden="true"><span class="track-stop"></span><span class="track-train"></span><span class="track-stop"></span></div>
+          <dl class="station-meta"><div><dt>核心状态</dt><dd><span class="badge" id="statusBadge" data-tone="muted">未读取</span></dd></div><div><dt>核心版本</dt><dd id="coreVersion">—</dd></div><div><dt>监听</dt><dd class="mono breakable" id="statusListen">—</dd></div><div><dt>PID / 运行时长</dt><dd><span class="mono" id="statusPid">—</span> · <span id="statusUptime">—</span></dd></div></dl>
+          <p class="readiness" id="controlReadiness">尚未读取控制面状态。</p>
+          <div class="button-grid controls"><button class="button primary" id="startService" type="button" data-action data-ksu>启动</button><button class="button" id="stopService" type="button" data-action data-ksu>停止</button><button class="button" id="restartService" type="button" data-action data-ksu>重启</button><button class="button" id="runTest" type="button" data-action data-ksu>SOCKS 自测</button><button class="button subtle" id="refreshStatus" type="button" data-action data-ksu>刷新</button></div>
+          <p class="updated-at" id="statusUpdated">尚未刷新</p>
+        </section>
+
+        <section class="card" id="testCard" hidden><div class="card-header"><h2>SOCKS 自测</h2><span class="badge" id="testBadge" data-tone="muted">待测</span></div><dl class="mini-grid"><div><dt>本地监听</dt><dd class="mono breakable" id="testLocalListen">—</dd></div><div><dt>SOCKS 检查</dt><dd id="testSocks">—</dd></div><div><dt>耗时</dt><dd id="testDuration">—</dd></div><div><dt>出口 IP</dt><dd class="mono breakable" id="testExitIp">—</dd></div></dl><p class="note breakable" id="testMessage">—</p></section>
+
+        <section class="section-block"><div class="section-heading"><div><p class="section-kicker">SERVICE BOARD</p><h2>全部节点</h2></div><div class="heading-actions"><span class="muted" id="nodesBadge">未读取</span><button class="icon-button" id="refreshNodes" type="button" data-action data-ksu>测速 / 刷新</button></div></div><p class="hint">瓷砖显示实际 RTT、测速结果与服务器；离线配置节点标为未测速。点击非活动节点切换。</p><div class="node-grid" id="nodesList"><p class="empty-state">在 KernelSU WebUI 中读取节点。</p></div><p class="updated-at" id="nodesMeta">尚未刷新</p></section>
+
+        <section class="section-block"><div class="section-heading"><div><p class="section-kicker">LINE TELEMETRY</p><h2>线路质量</h2></div><span class="badge" id="telemetryBadge" data-tone="muted">等待数据</span></div>
+          <div class="traffic-card card"><div class="chart-legend"><span><i class="down"></i>下行</span><span><i class="up"></i>上行</span><span id="chartScale">最近 2 分钟</span></div><svg class="traffic-chart" id="trafficChart" viewBox="0 0 600 130" preserveAspectRatio="none" role="img" aria-label="最近两分钟上下行速率图"><path class="chart-grid" d="M0 1H600M0 65H600M0 129H600"/><path class="traffic-area" id="trafficDownArea" d=""/><path class="traffic-down" id="trafficDownLine" d=""/><path class="traffic-up" id="trafficUpLine" d=""/></svg><p class="chart-empty" id="chartEmpty">取得两次核心状态后绘制速率。</p></div>
+          <dl class="metric-grid"><div class="metric-card"><dt>下行速率</dt><dd id="downRate">—</dd><small id="downTotal">总量 —</small></div><div class="metric-card"><dt>上行速率</dt><dd id="upRate">—</dd><small id="upTotal">总量 —</small></div><div class="metric-card"><dt>往返 RTT</dt><dd id="metricRtt">—</dd><small id="metricMinRtt">最短 —</small></div><div class="metric-card"><dt>路径容量</dt><dd id="metricCapacity">—</dd><small>BtlBw</small></div><div class="metric-card"><dt>入向丢包</dt><dd id="metricLoss">—</dd><small>实时测量</small></div><div class="metric-card"><dt>修复包</dt><dd id="metricRecovered">—</dd><small id="metricDelivered">交付 —</small></div><div class="metric-card"><dt>丢弃尺寸</dt><dd id="metricWindow">—</dd><small>window</small></div><div class="metric-card"><dt>最大 MTU</dt><dd id="metricMtu">—</dd><small>max_wire</small></div></dl>
+        </section>
+
+        <section class="section-block"><div class="section-heading"><div><p class="section-kicker">ROUTE MAP</p><h2>路径与中继</h2></div></div><div id="pathsBoard" class="route-board"><p class="empty-state card">控制面就绪后显示 paths / hops。</p></div></section>
+
+        <section class="section-block"><div class="section-heading"><div><p class="section-kicker">LIVE CONNECTIONS</p><h2>连接</h2></div><div class="heading-actions"><label class="auto-label"><input id="autoConnections" type="checkbox" data-ksu>自动</label><button class="icon-button" id="refreshConnections" type="button" data-action data-ksu>刷新</button></div></div><div class="filter-row"><label class="sr-only" for="connectionFilter">筛选连接</label><input id="connectionFilter" type="search" placeholder="应用、协议或地址" autocomplete="off"><span class="muted" id="connectionCount">—</span></div><div class="table-wrap"><table class="data-table"><thead><tr><th>协议</th><th>应用 / PID</th><th>本地</th><th>远端</th></tr></thead><tbody id="connectionsBody"><tr><td colspan="4" class="empty-cell">控制面就绪后读取连接。</td></tr></tbody></table></div><p class="updated-at" id="connectionsMeta">尚未刷新</p></section>
+
+        <details class="advanced card"><summary>Prometheus 指标</summary><div class="details-actions"><button class="button compact" id="refreshMetrics" type="button" data-action data-ksu>读取 get_metrics</button></div><pre class="text-output mono" id="metricsOutput">尚未读取。</pre></details>
+      </section>
+
+      <section class="page" id="page-settings" data-page-panel="settings" aria-label="设置" hidden>
+        <div class="settings-toolbar card"><div class="segmented" role="group" aria-label="配置编辑方式"><button class="selected" id="formMode" type="button" aria-pressed="true">Form</button><button id="rawMode" type="button" aria-pressed="false">Raw TOML</button></div><div class="toolbar-actions"><button class="icon-button" id="reloadConfig" type="button" data-action data-ksu>重新读取</button><button class="button primary compact" id="saveConfig" type="button" data-action data-ksu>保存</button></div></div>
+        <p class="config-note" id="configState" role="status">控制面就绪后加载结构化配置。</p>
+        <div id="formConfig">
+          <nav class="settings-sections" id="settingsSections" aria-label="配置分组"><button class="selected" type="button" data-section="servers">服务器</button><button type="button" data-section="routing">路由</button><button type="button" data-section="names">Names</button><button type="button" data-section="mode">模式</button><button type="button" data-section="wire">传输</button><button type="button" data-section="repair">修复</button><button type="button" data-section="upkeep">维护</button></nav>
+          <div id="configFields" class="config-fields"><p class="empty-state card">正在等待配置字段。</p></div>
+        </div>
+        <div id="rawConfig" hidden><section class="card"><label class="field-label" for="configEditor">yamabiko.toml</label><textarea id="configEditor" class="config-editor mono" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="读取配置原文" data-ksu></textarea><div class="config-import"><label class="file-picker">选择本机 TOML<input id="configFile" type="file" accept=".toml,text/plain" data-ksu></label><button class="button" id="importConfig" type="button" data-action data-ksu>导入到编辑器</button></div><p class="hint breakable" id="configFileName">最大 256 KiB；仅接受无 NUL 的有效 UTF-8，导入后需手动保存。</p><p class="hint">保存使用 TextEncoder 编码 UTF-8，再进行 Base64；不会启用 TUN。</p><button class="button primary" id="saveRestartConfig" type="button" data-action data-ksu>保存 Raw 并重启</button></section></div>
+        <details class="advanced card"><summary>配置恢复</summary><p class="hint">重置为默认或恢复模块备份会覆盖当前配置，操作前需要确认。</p><div class="button-grid"><button class="button danger-outline" id="resetConfig" type="button" data-action data-ksu>重置为默认</button><button class="button" id="restoreConfig" type="button" data-action data-ksu>恢复备份</button></div></details>
+      </section>
+
+      <section class="page" id="page-names" data-page-panel="names" aria-label="Names" hidden>
+        <section class="card"><div class="card-header"><div><p class="section-kicker">NAME ROUTING</p><h2>名称分流</h2></div><div class="heading-actions"><span class="badge" id="namesEnabled" data-tone="muted">未读取</span><button class="icon-button" id="refreshNames" type="button" data-action data-ksu>刷新</button></div></div><p class="hint">展示核心已记录的判定与原因，不发起额外网络查询。</p><dl class="stats-grid" id="namesStats"><div><dt>统计</dt><dd>等待数据</dd></div></dl></section>
+        <section class="card"><div class="card-header"><h2>尝试名称</h2><span class="muted">try_name</span></div><form id="tryNameForm" class="inline-form"><label class="sr-only" for="tryNameInput">名称</label><input id="tryNameInput" type="text" maxlength="253" placeholder="example.com" autocomplete="off" data-ksu><button class="button primary" id="tryNameButton" type="submit" data-action data-ksu>判定</button></form><div class="verdict" id="tryNameResult" hidden><span class="badge" id="tryVerdict" data-tone="muted">—</span><p id="tryBy">—</p></div></section>
+        <section class="section-block"><div class="section-heading"><div><p class="section-kicker">RECENT DECISIONS</p><h2>最近名称</h2></div><span class="muted" id="namesRecentCount">—</span></div><div id="namesRecent" class="record-list"><p class="empty-state card">暂无数据。</p></div></section>
+        <section class="card link-card"><div><h2>调整名称与路由规则</h2><p class="hint">编辑 names_*、route_rules 和地址规则。</p></div><div class="button-grid"><button class="button" type="button" data-go-settings="names">Names 设置</button><button class="button" type="button" data-go-settings="routing">route_rules</button></div></section>
+      </section>
+
+      <section class="page" id="page-logs" data-page-panel="logs" aria-label="日志" hidden>
+        <section class="card log-card"><div class="card-header"><div><p class="section-kicker">CORE /logs</p><h2>核心日志</h2><p class="hint" id="coreLogMeta">尚未读取</p></div><div class="heading-actions"><label class="auto-label"><input id="autoCoreLogs" type="checkbox" data-ksu>跟踪</label><button class="icon-button" id="refreshCoreLogs" type="button" data-action data-ksu>刷新</button></div></div><ol class="core-log-lines" id="coreLogLines"><li class="empty-log">控制面就绪后读取 last / n / text。</li></ol></section>
+        <section class="card log-card"><div class="card-header"><div><p class="section-kicker">MODULE run.log</p><h2>模块日志</h2><p class="hint" id="logMeta">最近 150 行 · 尚未刷新</p></div><div class="heading-actions"><label class="auto-label"><input id="autoLogToggle" type="checkbox" data-ksu>自动</label><button class="icon-button" id="refreshLog" type="button" data-action data-ksu>刷新</button></div></div><pre class="text-output log-output mono" id="logOutput" tabindex="0">尚未读取。</pre><div class="log-footer"><span class="hint">核心与模块日志独立轮询、互不清空。</span><button class="text-button danger-text" id="clearLog" type="button" data-action data-ksu>清空模块日志</button></div></section>
+      </section>
+
+      <section class="page" id="page-devices" data-page-panel="devices" aria-label="设备" hidden>
+        <section class="card"><div class="card-header"><div><p class="section-kicker">SOCKS ACCESS</p><h2>设备密钥</h2></div><button class="icon-button" id="refreshDevices" type="button" data-action data-ksu>刷新</button></div><div class="listen-board"><span>监听地址</span><strong class="mono breakable" id="deviceListen">—</strong></div><p class="readiness" id="deviceModeNote">读取后显示本机或局域网模式。</p><p class="hint">每台设备一个独立密钥；撤销只影响对应设备。分享链接含密钥，仅在你主动复制时写入剪贴板，绝不输出到 console。</p></section>
+        <section class="card"><div class="card-header"><h2>创建密钥</h2></div><form id="createDeviceForm" class="inline-form"><label class="sr-only" for="deviceName">设备名</label><input id="deviceName" type="text" maxlength="64" placeholder="phone、tv、laptop" autocomplete="off" data-ksu><button class="button primary" id="createDevice" type="submit" data-action data-ksu>创建</button></form><p class="hint">仅允许字母、数字、点、下划线和连字符。</p></section>
+        <section class="section-block"><div class="section-heading"><div><p class="section-kicker">ACCESS TICKETS</p><h2>已配置设备</h2></div><span class="muted" id="deviceCount">—</span></div><div class="device-list" id="deviceList"><p class="empty-state card">控制面就绪后读取。</p></div></section>
+        <dialog class="qr-dialog" id="qrDialog" aria-labelledby="qrTitle"><div class="dialog-heading"><h2 id="qrTitle">分享二维码</h2><button class="icon-button" id="closeQr" type="button">关闭</button></div><p class="hint breakable" id="qrLinkLabel"></p><div class="qr-frame"><img id="qrImage" alt="设备代理链接二维码" hidden><p id="qrStatus">正在读取…</p></div><p class="hint">二维码包含设备密钥，请勿分享给不受信任的人。</p></dialog>
+      </section>
+
+      <section class="page" id="page-safety" data-page-panel="safety" aria-label="安全" hidden>
+        <section class="card safety-hero"><div><p class="section-kicker">MODULE GUARD</p><h2>启动保护</h2><p id="safetySummary">读取状态后显示启动失败计数与熔断信息。</p></div><span class="badge" id="safetyBadge" data-tone="muted">状态未知</span></section>
+        <section class="card setting-list">
+          <div class="setting-row"><div class="setting-words"><label for="autostartToggle"><strong>AUTOSTART（开机自启）</strong></label><p class="hint">开机自动启动核心；未开启时不计入连续开机失败计数。</p></div><label class="switch"><input id="autostartToggle" type="checkbox" role="switch" data-ksu><span class="switch-track"></span></label></div>
+          <div class="setting-row"><div class="setting-words"><label for="proxyIdentity"><strong>BoxProxy 兼容身份</strong></label><p class="hint">标准 10999:3003；BoxProxy 0:3005。切换后需重启核心。</p></div><label class="switch"><input id="proxyIdentity" type="checkbox" role="switch" data-ksu><span class="switch-track"></span></label></div>
+          <div class="setting-row"><div class="setting-words"><label for="allowLanToggle"><strong>允许局域网接入</strong></label><p class="hint">默认关闭（锁定 127.0.0.1）；开启后可将 socks-listen 改为 0.0.0.0:端口 并在“设备”页生成分享链接与二维码。</p></div><label class="switch"><input id="allowLanToggle" type="checkbox" role="switch" data-ksu><span class="switch-track"></span></label></div>
+          <div class="setting-row"><div class="setting-words"><label for="maxBootFail"><strong>连续启动失败保护阈值</strong></label><p class="hint">允许 2–5 次；达到阈值自动禁用模块并保留日志供排查，不删核心二进制。</p></div><div class="inline-control"><select id="maxBootFail" data-ksu><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select><button class="button compact" id="saveMaxBootFail" type="button" data-action data-ksu>应用</button></div></div>
+          <button class="button danger-outline full-width" id="resetSafety" type="button" data-action data-ksu>失败计数清零 / 解除熔断</button>
+        </section>
+        <section class="card"><div class="card-header"><h2>保护触发历史</h2><button class="icon-button" id="refreshAutodestroy" type="button" data-action data-ksu>刷新</button></div><pre class="text-output" id="autodestroyOutput">尚未读取。</pre></section>
+        <section class="card"><div class="card-header"><h2>模块信息</h2><span class="badge" id="securityModeBadge" data-tone="muted">纯本地</span></div><dl class="mini-grid"><div><dt>模块版本</dt><dd id="moduleVersion">—</dd></div><div><dt>运行身份</dt><dd class="breakable" id="statusIdentity">—</dd></div><div><dt>UID / GID</dt><dd class="mono" id="statusIds">—</dd></div><div><dt>Supervisor</dt><dd id="supervisorState">—</dd></div></dl><p class="policy-note"><strong>无 TUN 安全边界</strong><br>tun_addr / tun（内核网卡）永久禁用；tun-mtu 作为用户态协议栈内层 MTU 正常可用；lanes 与 gateway 无 TUN 不支持。</p><p class="mono breakable footer-path" id="modulePath">/data/adb/modules/yamabiko_ksu/scripts/ctl.sh</p></section>
+      </section>
+      <footer class="footer">YAMABIKO LOCAL SERVICE · 无外部网络依赖 · 无模拟数据</footer>
+    </main>
+  </div>
+
+  <div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="true"></div>
+  <script src="app.js"></script>
+</body>
+</html>
