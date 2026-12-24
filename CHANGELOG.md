@@ -1,5 +1,9 @@
 # Changelog
 
+## v310.34 (2026-12-24)
+
+- 同步上游 [AFK-in-RL/yamabiko v310.34](https://github.com/AFK-in-RL/yamabiko/releases/tag/v310.34)（SHA-256 已校验）。
+
 ## v310.31 (2026-12-23)
 
 - 兼容上游控制面板导出的纯 SOCKS 模式 `tun-mtu` 字段（用于用户态协议栈内层包长控制，同时继续拦截真实非空 `tun-addr`）。
