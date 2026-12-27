@@ -6,6 +6,7 @@ RUNTIME_DIR=${YAMABIKO_RUNTIME_DIR:-/data/local/tmp/yamabiko_ksu}
 COUNT_FILE="$DATA_DIR/boot_fail_count"
 SAFETY="$DATA_DIR/safety.conf"
 CONFIG="$DATA_DIR/yamabiko.toml"
+HELPER=${YAMABIKO_HELPER:-"$MODDIR/bin/ybhelper"}
 MAX_BOOT_FAIL=3
 AUTOSTART=1
 
@@ -28,7 +29,10 @@ if [ -r "$SAFETY" ]; then
 fi
 
 # 未开启开机自启或配置仍为 REPLACE_ME 模板时，本次开机不会启动核心，不累加失败计数。
-if [ "$AUTOSTART" != "1" ] || [ ! -s "$CONFIG" ] || grep -q 'REPLACE_ME' "$CONFIG" 2>/dev/null; then
+# 仅命中关键字时再区分注释与实际占位值，不在此阶段运行核心或解析服务器地址。
+if [ "$AUTOSTART" != "1" ] || [ ! -s "$CONFIG" ] ||
+   { grep -q 'REPLACE_ME' "$CONFIG" 2>/dev/null &&
+     "$HELPER" check-config -config "$CONFIG" -is-template >/dev/null 2>&1; }; then
   printf '0\n' > "$COUNT_FILE.tmp" && mv "$COUNT_FILE.tmp" "$COUNT_FILE"
   exit 0
 fi
@@ -48,7 +52,7 @@ if [ "$count" -ge "$MAX_BOOT_FAIL" ]; then
   : > "$MODDIR/disable"
   printf '0\n' > "$COUNT_FILE.tmp" && mv "$COUNT_FILE.tmp" "$COUNT_FILE"
   if [ -w "$MODDIR/module.prop" ]; then
-    sed 's/^description=.*/description=[已自动禁用：连续开机失败] yamabiko 310 本地 SOCKS5；重新启用前请检查日志与配置。/' \
+    sed 's/^description=.*/description=[已自动禁用：连续开机失败] yamabiko 本地 SOCKS5；重新启用前请检查日志与配置。/' \
       "$MODDIR/module.prop" > "$MODDIR/module.prop.tmp" 2>/dev/null && mv "$MODDIR/module.prop.tmp" "$MODDIR/module.prop"
   fi
   sync

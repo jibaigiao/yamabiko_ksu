@@ -5,6 +5,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -113,6 +114,8 @@ def step_build_and_test_go_helper():
         check=True,
     )
     print("[PASS] Go unit tests passed for cmd/ybhelper")
+    if sys.platform.startswith("linux"):
+        subprocess.run([sys.executable, str(ROOT / "scripts/test_lifecycle.py")], env=env_test, check=True)
 
     env_arm = os.environ.copy()
     env_arm["GOCACHE"] = str(cache_dir)
@@ -315,6 +318,14 @@ vm.runInNewContext(js, sandbox);
   if (byId.get("serviceMark").className !== "service-mark good") throw new Error("serviceMark class wrong");
   if (byId.get("controlReadiness").dataset.tone !== "good") throw new Error("controlReadiness tone wrong");
 
+  const connected = mockResponses.api_status;
+  mockResponses.api_status = JSON.stringify({ waiting: { name: "hk1" } });
+  byId.get("refreshStatus").dispatch("click");
+  await new Promise(r => setTimeout(r, 30));
+  if (byId.get("controlReadiness").dataset.tone !== "warn" ||
+      byId.get("statusBadge").textContent !== "连接出口中") throw new Error("Waiting for exit shown as ready");
+  mockResponses.api_status = connected;
+
   // Verify maxBootFailDirty prevents 5s status polling from overwriting user dropdown edit
   byId.get("maxBootFail").value = "5";
   byId.get("maxBootFail").dispatch("change");
@@ -361,6 +372,7 @@ def step_build_zip():
     excluded_names = {
         "build_and_test.py",
         "scripts/sync_upstream.py",
+        "scripts/test_lifecycle.py",
         "README.md",
         "CHANGELOG.md",
         "update.json",
