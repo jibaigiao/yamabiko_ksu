@@ -195,7 +195,7 @@
 
   function renderStatus() {
     const s = state.status || {}, c = state.core || {};
-    const st = s.state || "stopped";
+    const st = s.state === "running" && c.waiting ? "connecting" : s.state || "stopped";
     const running = st === "running";
     const statusMap = {
       running: ["运行中", "good", "good"],
@@ -229,8 +229,11 @@
     $("railDot").classList.toggle("good", running);
 
     const readiness = $("controlReadiness");
-    if (s.control_ready) {
-      readiness.textContent = "SOCKS5 代理与原版控制面已就绪。";
+    if (st === "connecting" && c.waiting) {
+      readiness.textContent = "控制面已连接，正在等待出口握手。SOCKS5 监听尚未就绪。";
+      readiness.dataset.tone = "warn";
+    } else if (running && s.control_ready) {
+      readiness.textContent = "核心与控制面已连接，可通过 SOCKS 自测确认出口连通性。";
       readiness.dataset.tone = "good";
     } else if (st === "circuit_breaker") {
       readiness.textContent = "60 秒内连续异常退出已触发熔断；请检查日志并在“安全”页解除熔断。";

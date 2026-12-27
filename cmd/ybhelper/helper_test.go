@@ -93,6 +93,74 @@ domestic = "cn"
 	}
 }
 
+func TestCheckTCPPorts(t *testing.T) {
+	busy, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	addr := busy.Addr().String()
+	_, port, _ := net.SplitHostPort(addr)
+	path := filepath.Join(t.TempDir(), "ports.toml")
+	if err := os.WriteFile(path, []byte(`socks-listen = "`+addr+`"`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-config", path, "-plain-error"}
+	if runCheckConfig(args) != 0 || runCheckConfig(append(args, "-check-ports")) != 1 {
+		t.Fatal("port probe must be opt-in and reject an occupied SOCKS port")
+	}
+	cfg := CheckConfig(path, false)
+	if err := checkTCPPorts(cfg); err == nil || !strings.Contains(err.Error(), "socks-listen") ||
+		!strings.Contains(err.Error(), "端口已被占用") || !strings.Contains(err.Error(), port) {
+		t.Fatalf("missing SOCKS port diagnostic: %v", err)
+	}
+	busy.Close()
+	cfg.Control = "localhost:" + port
+	if err := checkTCPPorts(cfg); err == nil || !strings.Contains(err.Error(), "control") {
+		t.Fatalf("missed control/SOCKS conflict: %v", err)
+	}
+	cfg.Control = "unix:yamabiko.sock"
+	if err := checkTCPPorts(cfg); err != nil {
+		t.Fatalf("probe leaked a listener or checked a Unix socket: %v", err)
+	}
+}
+
+func TestTemplateDetection(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "yamabiko.toml")
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"filled old template", `password = "p#ss" # REPLACE_ME
+exits = ["main=127.0.0.1:15300"]`, false},
+		{"quoted hash", `password = 'p#ss' # REPLACE_ME
+exits = [
+  # "main=REPLACE_ME:15300",
+  "main=127.0.0.1:15300",
+]`, false},
+		{"unfilled password", `password = "REPLACE_ME"
+exits = ["main=127.0.0.1:15300"]`, true},
+		{"unfilled server", `password = 'p#ss'
+exits = [
+  "main=REPLACE_ME:15300", # example
+]`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			text := "# 将两处 REPLACE_ME 替换为实际值\nsocks-listen = \"127.0.0.1:10809\"\n" + tc.body
+			if err := os.WriteFile(cfg, []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if res := CheckConfig(cfg, false); !res.OK || res.Template != tc.want {
+				t.Fatalf("CheckConfig: %+v, want template=%v", res, tc.want)
+			}
+			if rc := runCheckConfig([]string{"-config", cfg, "-is-template"}); rc > 1 || (rc == 0) != tc.want {
+				t.Fatalf("-is-template returned %d, want template=%v", rc, tc.want)
+			}
+		})
+	}
+}
+
 func TestSanitizeConfig(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "runtime.toml")

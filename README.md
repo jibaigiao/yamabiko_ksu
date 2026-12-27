@@ -17,6 +17,13 @@
 3. 打开模块 WebUI → **设置 → Raw TOML**，将 `REPLACE_ME` 替换为你的 PSK 和服务器地址（或直接导入控制面板导出的纯 SOCKS 配置），保存后启动即可。
 4. 持久数据目录：`/data/adb/yamabiko`（覆盖升级或卸载默认保留 `yamabiko.toml`、`yamabiko.toml.bak` 与 `safety.conf`）。
 
+## 覆盖升级与启动排错
+
+- 免重启升级后，在 WebUI 点「重启」。若上个版本已熔断，先在「安全」页点「失败计数清零 / 解除熔断」，再点「启动」。不用删除 TOML 或更改原有端口。
+- 模块会核对进程的可执行文件、启动参数和配置路径。即使记录 PID 的文件丢失，也能识别仍占用端口的旧版模块进程。只有旧进程退出后才会启动新实例。
+- 如果其他服务占用 SOCKS 或控制端口，启动时会提示具体端口。请确认占用者后再调整配置。模块不会根据端口号终止其他服务。
+- 「连接出口中」表示正在等待控制面或出口握手。核心启动后可用「SOCKS 自测」检查实际连通性。
+
 ## 自动更新工作流
 
 工作流文件：`.github/workflows/auto-update.yml`（调用 [`scripts/sync_upstream.py`](scripts/sync_upstream.py)）。

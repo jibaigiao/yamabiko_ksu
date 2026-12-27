@@ -3,5 +3,5 @@ name=yamabiko SOCKS5 (KernelSU)
 version=v313.05
 versionCode=2026122701
 author=yamabiko_ksu contributors
-description=yamabiko 310 本地 SOCKS5 与原版服务/设置/Names/日志/设备面板；BoxProxy 兼容、开机保护与熔断。
+description=yamabiko 本地 SOCKS5 与原版服务/设置/Names/日志/设备面板；BoxProxy 兼容、开机保护与熔断。
 updateJson=https://raw.githubusercontent.com/jibaigiao/yamabiko_ksu/main/update.json
