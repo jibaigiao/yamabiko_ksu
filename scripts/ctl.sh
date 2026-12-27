@@ -46,7 +46,7 @@ STARTED_FILE="$DATA_DIR/started_at"
 OWNER_FILE="$DATA_DIR/runtime_owner"
 RUNTIME_BIN="$RUNTIME_DIR/yamabiko"
 RUNTIME_CONFIG="$RUNTIME_DIR/yamabiko.toml"
-BASE_DESC='yamabiko 310 本地 SOCKS5 与原版服务/设置/Names/日志/设备面板；BoxProxy 兼容、开机保护与熔断。'
+BASE_DESC='yamabiko 本地 SOCKS5 与原版服务/设置/Names/日志/设备面板；BoxProxy 兼容、开机保护与熔断。'
 
 ensure_dirs() {
   mkdir -p "$DATA_DIR"
@@ -64,7 +64,7 @@ update_module_desc() {
     /^description=/ { print desc; updated=1; next }
     { print }
     END { if (!updated) print desc }
-  ' "$PROP_FILE" > "$tmp" 2>/dev/null && mv "$tmp" "$PROP_FILE" 2>/dev/null || rm -f "$tmp"
+  ' "$PROP_FILE" > "$tmp" 2>/dev/null && chmod 644 "$tmp" && mv "$tmp" "$PROP_FILE" 2>/dev/null || rm -f "$tmp"
 }
 
 module_version() {
@@ -126,27 +126,36 @@ json_result() {
   printf '{"ok":%s,"message":"%s"}\n' "$first" "$(json_escape "$message")"
 }
 
-pid_matches() {
-  pid=$1
-  pattern=$2
-  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-  kill -0 "$pid" 2>/dev/null || return 1
-  # 校验 /proc/<pid>/cmdline，防止跨重启或长时间运行后 PID 复用误判/误杀系统进程。
-  if [ -r "/proc/$pid/cmdline" ]; then
-    cmdline=$(tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null)
-    if [ -n "$cmdline" ]; then
-      printf '%s' "$cmdline" | grep -q "$pattern" || return 1
-    fi
-  fi
-  return 0
+# 不在检查函数里写入调用方的 pid。按 NUL 分隔的完整参数校验，不能靠进程名或端口杀进程。
+pid_exe() {
+  case "$1" in ''|0*|1|*[!0-9]*) return 1 ;; esac
+  proc_exe=$(readlink "/proc/$1/exe" 2>/dev/null) || return 1
+  # 免重启更新后，正在使用的旧文件已被替换。
+  printf '%s\n' "${proc_exe%" (deleted)"}"
 }
 
 core_pid_alive() {
-  pid_matches "$1" 'yamabiko'
+  [ "$(pid_exe "$1")" = "$RUNTIME_BIN" ] || return 1
+  printf '%s\0' "$RUNTIME_BIN" -config "$RUNTIME_CONFIG" | cmp -s - "/proc/$1/cmdline" 2>/dev/null
 }
 
 sup_pid_alive() {
-  pid_matches "$1" '__supervise'
+  case "$(pid_exe "$1")" in
+    */busybox)
+      [ -n "$BB" ] && printf '%s\0' "$BB" sh "$SCRIPT" __supervise | cmp -s - "/proc/$1/cmdline" 2>/dev/null ;;
+    */sh|*/mksh|*/dash|*/bash|*/ash)
+      printf '%s\0' sh "$SCRIPT" __supervise | cmp -s - "/proc/$1/cmdline" 2>/dev/null ;;
+    *) return 1 ;;
+  esac
+}
+
+# 热更新可能丢失两份 PID 文件。pgrep 只选候选者，发信号前仍须核对路径和每个参数。
+module_pids() {
+  for candidate in $(read_pid "$SUP_PID_FILE"; read_pid "$PID_FILE"; pgrep -f '(/scripts/ctl.sh __supervise$|/yamabiko -config )' 2>/dev/null); do
+    if sup_pid_alive "$candidate" || core_pid_alive "$candidate"; then
+      printf '%s\n' "$candidate"
+    fi
+  done | sort -un
 }
 
 read_pid() {
@@ -240,8 +249,14 @@ config_has_faketcp() {
   grep -Eq 'transport=faketcp(-auto)?([&#"'\'']|$)' "$file" 2>/dev/null
 }
 
+config_is_template() {
+  grep -q 'REPLACE_ME' "$CONFIG" 2>/dev/null &&
+    "$HELPER" check-config -config "$CONFIG" -is-template >/dev/null 2>&1
+}
+
 check_config_layout() {
   file=$1
+  shift
   load_safety
   VALIDATE_ERROR=
   if ! require_helper 2>/dev/null; then
@@ -249,9 +264,9 @@ check_config_layout() {
     return 1
   fi
   if [ "$ALLOW_LAN" = 1 ]; then
-    chk_out=$("$HELPER" check-config -config "$file" -allow-lan -plain-error 2>&1)
+    chk_out=$("$HELPER" check-config -config "$file" -allow-lan -plain-error "$@" 2>&1)
   else
-    chk_out=$("$HELPER" check-config -config "$file" -plain-error 2>&1)
+    chk_out=$("$HELPER" check-config -config "$file" -plain-error "$@" 2>&1)
   fi
   rc=$?
   if [ "$rc" -ne 0 ]; then
@@ -264,8 +279,8 @@ check_config_layout() {
 }
 
 validate_for_start() {
-  check_config_layout "$CONFIG" || return 1
-  if grep -q 'REPLACE_ME' "$CONFIG"; then
+  check_config_layout "$CONFIG" "$@" || return 1
+  if config_is_template; then
     VALIDATE_ERROR='配置仍是 REPLACE_ME 模板，请先在 WebUI 填写服务器与密码'
     return 1
   fi
@@ -392,19 +407,32 @@ start_service() {
     json_result 0 '熔断已触发，请先在安全面板解除熔断'
     return 1
   fi
-  pid=$(read_pid "$PID_FILE" 2>/dev/null)
-  if core_pid_alive "$pid"; then
-    json_result 1 "yamabiko 已在运行，PID=$pid"
-    return 0
+  current_core=$(read_pid "$PID_FILE")
+  current_sup=$(read_pid "$SUP_PID_FILE")
+  if sup_pid_alive "$current_sup" && [ ! -f "$STOP_FILE" ]; then
+    if core_pid_alive "$current_core"; then
+      if cmp -s "$BIN" "/proc/$current_core/exe"; then
+        json_result 1 "yamabiko 已在运行，PID=$current_core"
+        return 0
+      fi
+    elif [ -z "$current_core" ] && [ "$(module_pids)" = "$current_sup" ]; then
+      json_result 1 "守护进程已在运行，PID=$current_sup"
+      return 0
+    fi
   fi
-  sup=$(read_pid "$SUP_PID_FILE" 2>/dev/null)
-  if sup_pid_alive "$sup"; then
-    json_result 1 "守护进程已在运行，PID=$sup"
-    return 0
+  if ! validate_for_start; then
+    log_line "启动拒绝：$VALIDATE_ERROR"
+    json_result 0 "$VALIDATE_ERROR"
+    return 1
+  fi
+  if [ -n "$(module_pids)" ]; then
+    log_line '发现上次运行的模块进程，先等待旧守护与核心退出'
+    stop_service quiet || return 1
   fi
   rm -f "$PID_FILE" "$SUP_PID_FILE"
   rmdir "$SUP_LOCK" 2>/dev/null
-  if ! validate_for_start; then
+  # 旧进程退出后再查端口，避免把正常运行的自身监听误报为冲突。
+  if ! check_config_layout "$CONFIG" -check-ports; then
     log_line "启动拒绝：$VALIDATE_ERROR"
     json_result 0 "$VALIDATE_ERROR"
     return 1
@@ -412,9 +440,9 @@ start_service() {
   rm -f "$STOP_FILE"
   rotate_log
   if [ -n "$BB" ]; then
-    ASH_STANDALONE=1 nohup "$BB" sh "$SCRIPT" __supervise >> "$LOG" 2>&1 < /dev/null &
+    ASH_STANDALONE=1 nohup "$BB" sh "$SCRIPT" __supervise 9>&- >> "$LOG" 2>&1 < /dev/null &
   else
-    nohup sh "$SCRIPT" __supervise >> "$LOG" 2>&1 < /dev/null &
+    nohup sh "$SCRIPT" __supervise 9>&- >> "$LOG" 2>&1 < /dev/null &
   fi
   sup=$!
   printf '%s\n' "$sup" > "$SUP_PID_FILE"
@@ -424,51 +452,55 @@ start_service() {
 
 stop_service() {
   ensure_dirs
-  : > "$STOP_FILE"
-  pid=$(read_pid "$PID_FILE" 2>/dev/null)
-  sup=$(read_pid "$SUP_PID_FILE" 2>/dev/null)
-  if sup_pid_alive "$sup"; then
-    kill "$sup" 2>/dev/null
-  fi
-  if core_pid_alive "$pid"; then
-    kill "$pid" 2>/dev/null
-    i=0
-    while [ "$i" -lt 5 ] && core_pid_alive "$pid"; do
-      sleep 1
-      i=$((i + 1))
-    done
-    core_pid_alive "$pid" && kill -9 "$pid" 2>/dev/null
-  fi
+  : > "$STOP_FILE" || return 1
+  # 保持停止标记直到守护及核心全部退出，防止旧守护拉起子进程或删除新实例的配置。
+  attempt=0
+  while :; do
+    remaining=$(module_pids)
+    [ -n "$remaining" ] || break
+    if [ "$attempt" -ge 6 ]; then
+      log_line '停止超时，保留运行现场，取消启动'
+      json_result 0 '旧进程仍在运行，已取消启动，请检查模块日志'
+      return 1
+    fi
+    if [ "$attempt" -eq 0 ] || [ "$attempt" -eq 5 ]; then
+      sig=TERM
+      [ "$attempt" -eq 5 ] && sig=KILL
+      for target in $remaining; do
+        if sup_pid_alive "$target" || core_pid_alive "$target"; then
+          kill -"$sig" "$target" 2>/dev/null || true
+        fi
+      done
+    fi
+    sleep 1
+    attempt=$((attempt + 1))
+  done
   rm -f "$PID_FILE" "$SUP_PID_FILE" "$IDENTITY_FILE" "$STARTED_FILE"
   rmdir "$SUP_LOCK" 2>/dev/null
   clear_runtime
   update_module_desc '已停止'
   log_line '停止请求完成'
-  json_result 1 'yamabiko 已停止'
+  [ "${1:-}" = quiet ] || json_result 1 'yamabiko 已停止'
 }
 
 supervise() {
   ensure_dirs
-  if ! mkdir "$SUP_LOCK" 2>/dev/null; then
-    existing_sup=$(read_pid "$SUP_PID_FILE" 2>/dev/null)
-    if sup_pid_alive "$existing_sup" && [ "$existing_sup" != "$$" ]; then
-      exit 0
-    fi
-    rmdir "$SUP_LOCK" 2>/dev/null
-    mkdir "$SUP_LOCK" 2>/dev/null || exit 0
-  fi
+  # 仅由持有控制锁的启动端清理旧锁，竞争失败的守护不能移除其他实例的锁。
+  mkdir "$SUP_LOCK" 2>/dev/null || exit 0
   printf '%s\n' "$$" > "$SUP_PID_FILE"
   detach_app_cgroup "$$"
-  trap 'rmdir "$SUP_LOCK" 2>/dev/null; rm -f "$SUP_PID_FILE"' EXIT INT TERM
+  trap 'rm -f "$SUP_PID_FILE"; rmdir "$SUP_LOCK" 2>/dev/null' EXIT
+  trap ': > "$STOP_FILE"' INT TERM
   crashes=0
   window_start=$(date '+%s')
   while [ ! -f "$STOP_FILE" ] && [ ! -f "$BREAKER" ]; do
     rm -f "$PID_FILE"
-    if ! validate_for_start; then
+    if ! validate_for_start -check-ports; then
       log_line "守护停止：$VALIDATE_ERROR"
       update_module_desc '配置待修正'
       break
     fi
+    [ -f "$STOP_FILE" ] && break
     if ! launch_process; then
       log_line '运行目录准备或进程拉起失败'
       rc=1
@@ -564,7 +596,7 @@ status_json() {
   [ -f "$BREAKER" ] && breaker=true
   { [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ]; } && disabled=true
   [ -f "$CONFIG" ] && config_exists=true
-  grep -q 'REPLACE_ME' "$CONFIG" 2>/dev/null && template=true
+  config_is_template && template=true
   config_has_faketcp "$CONFIG" && faketcp=true
   control_configured=false
   control_ready=false
@@ -622,7 +654,7 @@ status_summary() {
     ready='未就绪'
     control_listener_ready && ready='已就绪'
     echo "状态      : 运行中 (PID=$pid, 运行 ${up}s, 控制面${ready})"
-  elif grep -q 'REPLACE_ME' "$CONFIG" 2>/dev/null; then
+  elif config_is_template; then
     echo "状态      : 待填写配置模板 (REPLACE_ME)"
   else
     echo "状态      : 已停止"
@@ -950,12 +982,29 @@ try_name() {
 
 ensure_dirs
 cmd=${1:-status}
+# 管理器和开机服务可能同时发出请求。锁只覆盖启停操作，不传给常驻守护。
+case "$cmd" in
+  start|stop|restart|boot)
+    # mksh 默认给 exec 新开的描述符设置 close-on-exec，显式传给 flock。
+    exec 9>"$DATA_DIR/control.lock"
+    if [ -n "$BB" ]; then
+      "$BB" flock -n 9 9>&9
+    else
+      flock -n 9 9>&9
+    fi
+    if [ "$?" -ne 0 ]; then
+      json_result 0 '另一项启停操作正在进行，或系统不支持 flock'
+      exit 1
+    fi
+    ;;
+esac
+
 case "$cmd" in
   status) status_json ;;
   summary) status_summary ;;
   start) start_service ;;
   stop) stop_service ;;
-  restart) stop_service >/dev/null; start_service ;;
+  restart) stop_service quiet && start_service ;;
   boot)
     load_safety
     if [ "$AUTOSTART" != 1 ]; then
@@ -963,7 +1012,7 @@ case "$cmd" in
       reset_count
       update_module_desc '未自启'
       json_result 1 '开机自启已关闭，失败计数已清零'
-    elif grep -q 'REPLACE_ME' "$CONFIG" 2>/dev/null; then
+    elif config_is_template; then
       log_line '配置仍为 REPLACE_ME 模板，本次不启动；失败计数已清零'
       reset_count
       update_module_desc '待填配置'
