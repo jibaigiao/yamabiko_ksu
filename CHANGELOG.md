@@ -1,5 +1,9 @@
 # Changelog
 
+## v313.05-r2 (2026-12-27)
+
+- 模块构建更新（基于上游 [v313.05](https://github.com/AFK-in-RL/yamabiko/releases/tag/v313.05)）。
+
 ## v313.05 (2026-12-27)
 
 - 同步上游 [AFK-in-RL/yamabiko v313.05](https://github.com/AFK-in-RL/yamabiko/releases/tag/v313.05)（SHA-256 已校验）。
