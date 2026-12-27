@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 )
 
 const maxConfigBytes = 1024 * 1024
@@ -98,6 +99,17 @@ func parseTOMLAssignments(content string) ([]tomlAssignment, error) {
 		})
 	}
 	return out, nil
+}
+
+// Older templates mention REPLACE_ME in the instructions even after the user
+// fills in both values. A '#' inside a password or share link is not a comment.
+func hasTemplateValue(content string) bool {
+	for line := range strings.Lines(content) {
+		if strings.Contains(stripComment(line), "REPLACE_ME") {
+			return true
+		}
+	}
+	return false
 }
 
 func stripComment(line string) string {
@@ -439,7 +451,7 @@ func CheckConfig(configPath string, allowLAN bool) ConfigCheckResult {
 	}
 
 	res := ConfigCheckResult{
-		Template: strings.Contains(content, "REPLACE_ME"),
+		Template: hasTemplateValue(content),
 	}
 
 	for _, a := range assigns {
@@ -535,6 +547,32 @@ func CheckConfig(configPath string, allowLAN bool) ConfigCheckResult {
 	}
 	res.OK = true
 	return res
+}
+
+// Only probe addresses approved by CheckConfig. Keep the first listener open
+// during the second probe so a control/SOCKS collision is also detected.
+func checkTCPPorts(cfg ConfigCheckResult) error {
+	for _, ep := range []struct{ role, addr string }{
+		{"SOCKS5 (socks-listen)", cfg.Listen},
+		{"控制面 (control)", cfg.Control},
+	} {
+		if strings.HasPrefix(ep.addr, "unix:") {
+			continue
+		}
+		addr, err := netip.ParseAddrPort(strings.Replace(ep.addr, "localhost:", "127.0.0.1:", 1))
+		if err != nil {
+			continue // Never resolve a name during a local port check.
+		}
+		ln, err := net.Listen("tcp", addr.String())
+		if errors.Is(err, syscall.EADDRINUSE) {
+			return fmt.Errorf("%s 端口已被占用（TCP %d），请停止冲突服务或修改端口", ep.role, addr.Port())
+		}
+		if err == nil {
+			defer ln.Close()
+		}
+		// Other errors may depend on the core's UID or network availability.
+	}
+	return nil
 }
 
 // SanitizeConfig removes upstream composeTOML placeholder TUN fields (empty tun-addr

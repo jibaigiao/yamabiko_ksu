@@ -15,6 +15,8 @@ func runCheckConfig(args []string) int {
 	configPath := fs.String("config", "", "path to yamabiko.toml")
 	allowLAN := fs.Bool("allow-lan", false, "allow 0.0.0.0 and private LAN addresses in socks-listen")
 	plainErr := fs.Bool("plain-error", false, "print plain error message on failure")
+	isTemplate := fs.Bool("is-template", false, "only test for unfilled placeholders (exit 0 if present, 1 if absent)")
+	checkPorts := fs.Bool("check-ports", false, "test for TCP listener conflicts before starting the core")
 	if err := fs.Parse(args); err != nil || *configPath == "" {
 		if *plainErr {
 			fmt.Fprintln(os.Stdout, "缺少 -config 参数")
@@ -24,7 +26,22 @@ func runCheckConfig(args []string) int {
 		_ = json.NewEncoder(os.Stdout).Encode(res)
 		return 2
 	}
+	if *isTemplate {
+		content, err := readConfigBounded(*configPath)
+		if err != nil {
+			return 2
+		}
+		if hasTemplateValue(content) {
+			return 0
+		}
+		return 1
+	}
 	res := CheckConfig(*configPath, *allowLAN)
+	if res.OK && *checkPorts {
+		if err := checkTCPPorts(res); err != nil {
+			res = ConfigCheckResult{Message: err.Error()}
+		}
+	}
 	if *plainErr {
 		if !res.OK {
 			fmt.Fprintln(os.Stdout, res.Message)
