@@ -1,5 +1,9 @@
 # Changelog
 
+## v313.05 (2026-12-27)
+
+- 同步上游 [AFK-in-RL/yamabiko v313.05](https://github.com/AFK-in-RL/yamabiko/releases/tag/v313.05)（SHA-256 已校验）。
+
 ## v312.25 (2026-12-25)
 
 - 同步上游 [AFK-in-RL/yamabiko v312.25](https://github.com/AFK-in-RL/yamabiko/releases/tag/v312.25)（SHA-256 已校验）。
