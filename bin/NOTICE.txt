@@ -1,4 +1,4 @@
 yamabiko upstream: https://github.com/AFK-in-RL/yamabiko
-Version: v313.71
+Version: v313.91
 The upstream binary is unmodified and verified against the upstream SHA256SUMS.
 See LICENSE.upstream, NOTICE.upstream, and THIRD-PARTY-LICENSES.txt in this directory.
